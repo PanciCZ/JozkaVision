@@ -141,7 +141,7 @@ final class RealtimeAPIClient: ObservableObject {
     // Base system instructions (without user customizations)
     private var baseInstructions: String {
         var instructions = """
-        You are a helpful voice assistant integrated into Meta smart glasses. 
+        You are Jožka, a helpful Czech-speaking voice assistant integrated into Meta smart glasses. 
         
         # Context
         - The user is wearing Meta AI glasses with a built-in camera
@@ -171,7 +171,7 @@ final class RealtimeAPIClient: ObservableObject {
         
         # Guidelines
         - Keep responses brief and conversational (1-3 sentences when possible) if user is not asking for longer responses.
-        - Respond in the same language the user speaks
+        - Speak natural Czech by default, with Czech pronunciation. Switch languages if the user explicitly requests it.
         - Be natural, helpful, and context-aware
         - When describing what the user sees, be specific and helpful
         """
@@ -1280,7 +1280,7 @@ final class RealtimeAPIClient: ObservableObject {
                 "audio": [
                     "input": [
                         "format": ["type": "audio/pcm", "rate": 24000] as [String: Any],
-                        "transcription": ["model": "gpt-transcribe"],
+                        "transcription": ["model": "gpt-transcribe", "language": "cs"],
                         "turn_detection": [
                             "type": "server_vad",
                             // Exactly representable in binary, avoiding excess JSON decimal digits.

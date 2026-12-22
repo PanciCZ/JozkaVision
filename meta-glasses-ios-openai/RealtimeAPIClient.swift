@@ -1280,14 +1280,15 @@ final class RealtimeAPIClient: ObservableObject {
                 "audio": [
                     "input": [
                         "format": ["type": "audio/pcm", "rate": 24000] as [String: Any],
-                        "transcription": ["model": Constants.whisperModel],
+                        "transcription": ["model": "gpt-transcribe"],
                         "turn_detection": [
                             "type": "server_vad",
                             // Exactly representable in binary, avoiding excess JSON decimal digits.
                             "threshold": 0.75,
                             "prefix_padding_ms": 300,
                             "silence_duration_ms": 2000,
-                            "create_response": false,
+                            // Do not block voice responses on the asynchronous transcript.
+                            "create_response": true,
                             "interrupt_response": false
                         ] as [String: Any]
                     ] as [String: Any],
@@ -1515,19 +1516,19 @@ final class RealtimeAPIClient: ObservableObject {
                     recentTranscripts.removeFirst()
                 }
                 
-                // Ask LLM classifier if we should respond
-                Task {
-                    let shouldRespond = await shouldRespondToUser(transcript)
-                    if shouldRespond {
-                        logger.info("🎯 LLM decided to respond")
-                        requestResponse()
-                    } else {
-                        logger.info("⏸️ LLM decided to wait")
-                        voiceState = .idle // Go back to idle, user might continue
-                    }
-                }
+                // Server VAD starts the response automatically; transcription is for history only.
             }
-            
+
+        case "conversation.item.input_audio_transcription.failed":
+            let error = json["error"] as? [String: Any]
+            let reason = error?["message"] as? String ?? "Unknown transcription error"
+            logger.warning("Audio transcription failed: \(reason)")
+            if let pendingId = pendingUserMessageId,
+               let index = messages.firstIndex(where: { $0.id == pendingId }) {
+                messages[index].text = "Přepis řeči se nezdařil: \(reason)"
+                pendingUserMessageId = nil
+            }
+
         case "input_audio_buffer.speech_started":
             logger.info("🎙️ Speech started (VAD)")
             
@@ -1577,6 +1578,16 @@ final class RealtimeAPIClient: ObservableObject {
             logger.info("✅ Response generation complete")
             isResponseActive = false
             responseGenerationComplete = true
+
+            if let response = json["response"] as? [String: Any],
+               let status = response["status"] as? String,
+               status == "failed" || status == "incomplete" {
+                let details = response["status_details"] as? [String: Any]
+                let error = details?["error"] as? [String: Any]
+                let reason = error?["message"] as? String ?? details?["reason"] as? String ?? status
+                logger.error("Response ended with error: \(reason)")
+                messages.append(ChatMessage(isUser: false, text: "OpenAI: \(reason)"))
+            }
             
             // Only set idle if all audio buffers have finished playing
             if pendingAudioBufferCount <= 0 {

@@ -1283,7 +1283,8 @@ final class RealtimeAPIClient: ObservableObject {
                         "transcription": ["model": Constants.whisperModel],
                         "turn_detection": [
                             "type": "server_vad",
-                            "threshold": 0.8,
+                            // Exactly representable in binary, avoiding excess JSON decimal digits.
+                            "threshold": 0.75,
                             "prefix_padding_ms": 300,
                             "silence_duration_ms": 2000,
                             "create_response": false,

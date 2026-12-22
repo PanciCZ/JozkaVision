@@ -1,4 +1,6 @@
-# Meta Glasses iOS OpenAI
+# JozkaVision
+
+Personal developer fork of Meta Glasses iOS OpenAI by Kirill Markin.
 
 ![Meta Glasses AI Screenshots](docs/screenshots.jpg)
 
@@ -13,7 +15,7 @@ Talk hands-free through your glasses. The AI hears you, sees what you see, and r
 
 **Tools** the AI can use:
 - 📷 `take_photo` — see through glasses camera ("what am I looking at?")
-- 🌐 `search_internet` — real-time news, weather, prices, sports scores (requires Perplexity API key)
+- 🌐 `search_internet` — real-time news, weather, prices, sports scores (OpenAI Responses API, same API key as voice)
 - 🧠 `manage_memory` — remember things about you across conversations
 
 ## Before You Start
@@ -62,19 +64,22 @@ DEVELOPMENT_TEAM = YOUR_TEAM_ID_HERE
 META_APP_ID = YOUR_META_APP_ID_HERE
 ```
 
-**Config.swift** — API keys (optional at build time):
+**Config.swift** — API key (optional at build time):
 ```swift
 static let openAIAPIKey = ""              // Optional: configure in app or set here as default
-static let perplexityAPIKey = ""          // Optional: leave empty to disable search
 ```
 
-> 💡 **API keys can be configured in-app.** You can leave `Config.swift` keys empty and add them later in Settings → AI → Models (OpenAI) or AI Tools (Perplexity). Keys set in `Config.swift` are used as defaults on first launch.
+> 💡 **API keys can be configured in-app.** You can leave `Config.swift` keys empty and add them later in Settings → AI → Models (OpenAI). Enter your personal OpenAI API key in the app; do not commit keys.
 
 ### 3. Build and run
 
 Open `meta-glasses-ios-openai.xcodeproj` in Xcode → Run on physical iOS device.
 
 > ⚠️ Simulator won't work — Bluetooth is required for glasses connection.
+
+## Web search
+
+The `search_internet` tool calls OpenAI Responses with `web_search` and `gpt-5.4-mini`, using the same API key as the realtime connection. Web searches and tokens incur API usage charges. Enable Responses Write, Realtime Write and Chat Completions Write for the existing auxiliary features. The app stores the key in iOS Keychain. No additional backend or search provider is required for this personal development build.
 
 ## Requirements
 
@@ -84,11 +89,9 @@ Open `meta-glasses-ios-openai.xcodeproj` in Xcode → Run on physical iOS device
 | Meta smart glasses | Paired via Meta AI app |
 | Meta App ID | [developer.meta.com](https://developer.meta.com) |
 | OpenAI API key | [platform.openai.com/api-keys](https://platform.openai.com/api-keys) |
-| Perplexity API key *(optional)* | [perplexity.ai/settings/api](https://www.perplexity.ai/settings/api) |
 
-> 💡 **API keys can be added in the app.** You don't need to set them at build time — configure them in Settings → AI → Models (OpenAI) or AI Tools → search_internet (Perplexity).
+> 💡 **API keys can be added in the app.** You don't need to set them at build time — configure them in Settings → AI → Models (OpenAI).
 
-> 💡 **Perplexity API key is optional.** Without it, the `search_internet` tool will be disabled but everything else works normally.
 
 > 💡 Don't forget to enable Developer Mode on your glasses — see [Before You Start](#before-you-start) above.
 

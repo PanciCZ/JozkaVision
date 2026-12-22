@@ -18,13 +18,11 @@ struct AppSettings: Codable {
     var userPrompt: String
     var memories: [String: String]
     var openAIAPIKey: String
-    var perplexityAPIKey: String
     
     static let empty = AppSettings(
         userPrompt: "Jmenuješ se Jožka. Mluv přirozeně česky, tykej a odpovídej stručně. Když se uživatel ptá, co vidí, použij kameru brýlí.",
         memories: [:],
-        openAIAPIKey: Config.openAIAPIKey,
-        perplexityAPIKey: Config.perplexityAPIKey
+        openAIAPIKey: Config.openAIAPIKey
     )
     
     /// Custom decoder to handle missing fields during migration
@@ -34,14 +32,12 @@ struct AppSettings: Codable {
         memories = try container.decodeIfPresent([String: String].self, forKey: .memories) ?? [:]
         // Use Config values as defaults for new fields (migration support)
         openAIAPIKey = try container.decodeIfPresent(String.self, forKey: .openAIAPIKey) ?? Config.openAIAPIKey
-        perplexityAPIKey = try container.decodeIfPresent(String.self, forKey: .perplexityAPIKey) ?? Config.perplexityAPIKey
     }
     
-    init(userPrompt: String, memories: [String: String], openAIAPIKey: String, perplexityAPIKey: String) {
+    init(userPrompt: String, memories: [String: String], openAIAPIKey: String) {
         self.userPrompt = userPrompt
         self.memories = memories
         self.openAIAPIKey = openAIAPIKey
-        self.perplexityAPIKey = perplexityAPIKey
     }
 }
 
@@ -65,7 +61,6 @@ final class SettingsManager: ObservableObject {
     private init() {
         load()
         settings.openAIAPIKey = readKey("openai") ?? settings.openAIAPIKey
-        settings.perplexityAPIKey = readKey("perplexity") ?? settings.perplexityAPIKey
     }
 
     private func keyQuery(_ account: String) -> [String: Any] {
@@ -123,13 +118,6 @@ final class SettingsManager: ObservableObject {
         }
     }
     
-    var perplexityAPIKey: String {
-        get { settings.perplexityAPIKey }
-        set {
-            settings.perplexityAPIKey = newValue
-            scheduleSave()
-        }
-    }
     
     // MARK: - API Key Status
     
@@ -137,9 +125,6 @@ final class SettingsManager: ObservableObject {
         !settings.openAIAPIKey.isEmpty
     }
     
-    var isPerplexityConfigured: Bool {
-        !settings.perplexityAPIKey.isEmpty
-    }
     
     /// Returns 1 if OpenAI API key is not configured, otherwise 0
     var missingAPIKeysCount: Int {
@@ -256,14 +241,12 @@ final class SettingsManager: ObservableObject {
     private func performSave() {
         do {
             // Do not store API credentials in settings.json or its backups.
-            guard writeKey(settings.openAIAPIKey, account: "openai"),
-                  writeKey(settings.perplexityAPIKey, account: "perplexity") else {
+            guard writeKey(settings.openAIAPIKey, account: "openai") else {
                 logger.error("Could not save credentials to iOS Keychain")
                 return
             }
             var nonSecretSettings = settings
             nonSecretSettings.openAIAPIKey = ""
-            nonSecretSettings.perplexityAPIKey = ""
             let data = try JSONEncoder().encode(nonSecretSettings)
             try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             logger.info("Saved settings to \(self.fileURL.path)")

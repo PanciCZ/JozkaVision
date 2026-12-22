@@ -272,7 +272,7 @@ private struct ThreadMessageBubble: View {
                         .foregroundColor(.secondary.opacity(0.7))
                 }
                 
-                Text(message.text)
+                Text(message.isUser ? AttributedString(message.text) : ((try? AttributedString(markdown: message.text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(message.text)))
                     .font(.body)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)

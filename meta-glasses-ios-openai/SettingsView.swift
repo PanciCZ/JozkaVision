@@ -134,7 +134,7 @@ struct SettingsView: View {
                         HStack {
                             Label("AI Tools", systemImage: "wrench.and.screwdriver")
                             Spacer()
-                            Text("\(settingsManager.isPerplexityConfigured ? 3 : 2)/3")
+                            Text("\(settingsManager.isOpenAIConfigured ? 3 : 2)/3")
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                         }
@@ -480,13 +480,13 @@ private struct AIToolsListView: View {
                             Text("search_internet")
                                 .font(.body)
                                 .fontWeight(.medium)
-                                .foregroundColor(settingsManager.isPerplexityConfigured ? .primary : .secondary)
+                                .foregroundColor(settingsManager.isOpenAIConfigured ? .primary : .secondary)
                         } icon: {
                             Image(systemName: "magnifyingglass")
-                                .foregroundColor(settingsManager.isPerplexityConfigured ? .accentColor : .secondary)
+                                .foregroundColor(settingsManager.isOpenAIConfigured ? .accentColor : .secondary)
                         }
                         
-                        if !settingsManager.isPerplexityConfigured {
+                        if !settingsManager.isOpenAIConfigured {
                             Text("Inactive")
                                 .font(.caption2)
                                 .fontWeight(.medium)
@@ -512,95 +512,26 @@ private struct AIToolsListView: View {
 
 private struct SearchInternetToolView: View {
     @ObservedObject private var settingsManager = SettingsManager.shared
-    @State private var apiKey: String = ""
-    @FocusState private var isKeyFieldFocused: Bool
-    @Environment(\.dismiss) private var dismiss
-    
+
     var body: some View {
         Form {
             Section {
-                Text("Search the internet for real-time information. Use when user asks about current events, news, weather, prices, sports scores, stock prices, or any question requiring up-to-date information from the web.")
-                    .font(.subheadline)
-                    .foregroundColor(.secondary)
-            } header: {
-                Text("Description")
-            }
-            
-            Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text("query")
-                            .font(.footnote)
-                            .fontWeight(.medium)
-                        
-                        Text("string")
-                            .font(.caption2)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.blue.opacity(0.15))
-                            .foregroundColor(.blue)
-                            .cornerRadius(4)
-                        
-                        Text("required")
-                            .font(.caption2)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(Color.orange.opacity(0.15))
-                            .foregroundColor(.orange)
-                            .cornerRadius(4)
-                    }
-                    
-                    Text("Search query in natural language, one sentence")
-                        .font(.caption)
-                        .foregroundColor(.secondary)
+                Label(settingsManager.isOpenAIConfigured ? "Připraveno" : "Chybí API klíč", systemImage: settingsManager.isOpenAIConfigured ? "checkmark.circle.fill" : "exclamationmark.circle")
+                    .foregroundColor(settingsManager.isOpenAIConfigured ? .green : .orange)
+                Text("Jožka vyhledává přes OpenAI Responses API se stejným klíčem jako hlasová konverzace.")
+                NavigationLink {
+                    ModelsListView()
+                } label: {
+                    Label("OpenAI API klíč", systemImage: "key")
                 }
-                .padding(.vertical, 4)
             } header: {
-                Text("Parameters")
-            }
-            
-            Section {
-                SecureField("Perplexity API Key", text: $apiKey)
-                    .autocapitalization(.none)
-                    .autocorrectionDisabled()
-                    .focused($isKeyFieldFocused)
-            } header: {
-                Text("API Key")
+                Text("Vyhledávání na internetu")
             } footer: {
-                VStack(alignment: .leading, spacing: 8) {
-                    if apiKey.isEmpty {
-                        Text("Optional. Add API key to enable web search.")
-                            .foregroundColor(.secondary)
-                    } else {
-                        HStack(spacing: 4) {
-                            Image(systemName: "checkmark.circle.fill")
-                                .foregroundColor(.green)
-                            Text("Tool enabled")
-                                .foregroundColor(.green)
-                        }
-                    }
-                    Text("Get your API key at perplexity.ai/settings/api")
-                }
+                Text("Klíč musí mít oprávnění Responses: Write. Vyhledávání je účtováno z tvého OpenAI API kreditu, pouze když je použito.")
             }
         }
-        .scrollDismissesKeyboard(.interactively)
-        .onTapGesture {
-            isKeyFieldFocused = false
-        }
-        .navigationTitle("search_internet")
+        .navigationTitle("Vyhledávání")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .confirmationAction) {
-                Button("Save") {
-                    settingsManager.perplexityAPIKey = apiKey
-                    settingsManager.saveNow()
-                    dismiss()
-                }
-            }
-        }
-        .onAppear {
-            apiKey = settingsManager.perplexityAPIKey
-        }
     }
 }
 

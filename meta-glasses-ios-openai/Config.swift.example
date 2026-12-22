@@ -1,41 +1,6 @@
-//
-//  Config.swift
-//  meta-glasses-ios-openai
-//
-//  Configuration constants - DO NOT COMMIT with real keys
-//
-//  Setup:
-//  1. Copy this file to Config.swift
-//  2. Optionally add your API keys below (or configure them in-app)
-//
-//  Note: Both API keys are OPTIONAL at build time.
-//  You can configure them later in the app:
-//  - OpenAI: Settings → AI → Models → OpenAI
-//  - Perplexity: Settings → AI → AI Tools → search_internet
-//
-//  If you provide keys here, they will be used as default values on first launch.
-//
-
+// Optional default OpenAI API key. Keep empty in source; configure in the app.
 import Foundation
 
 enum Config {
-    // ============================================================================
-    // OPTIONAL: OpenAI API Key
-    // ============================================================================
-    // Get one at: https://platform.openai.com/api-keys
-    // Must have access to Realtime API (gpt-4o-realtime)
-    //
-    // Leave empty "" to configure in app Settings → AI → Models → OpenAI
-    //
     static let openAIAPIKey = ""
-    
-    // ============================================================================
-    // OPTIONAL: Perplexity API Key
-    // ============================================================================
-    // Get one at: https://www.perplexity.ai/settings/api
-    //
-    // Leave empty "" to disable search_internet tool or configure later
-    // in app Settings → AI → AI Tools → search_internet
-    //
-    static let perplexityAPIKey = ""
 }

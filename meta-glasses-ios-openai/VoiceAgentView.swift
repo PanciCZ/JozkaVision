@@ -639,7 +639,7 @@ private struct MessageBubble: View {
                         .foregroundColor(.secondary)
                 }
                 
-                Text(text)
+                Text(isUser ? AttributedString(text) : ((try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(text)))
                     .font(.body)
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)

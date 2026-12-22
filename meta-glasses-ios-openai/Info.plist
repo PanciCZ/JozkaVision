@@ -4,7 +4,7 @@
 <dict>
 	<!-- App display name (used by Siri and on home screen) -->
 	<key>CFBundleDisplayName</key>
-	<string>Glasses</string>
+	<string>JozkaVision</string>
 	
 	<!-- Bluetooth permission for glasses connection -->
 	<key>NSBluetoothAlwaysUsageDescription</key>
@@ -28,6 +28,12 @@
 		<string>fb-viewapp</string>
 	</array>
 	
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>Local network access connects to your Meta glasses camera.</string>
+	<key>NSBonjourServices</key>
+	<array>
+		<string>_bonjour._tcp</string>
+	</array>
 	<!-- External Accessory protocol for Meta Wearables -->
 	<key>UISupportedExternalAccessoryProtocols</key>
 	<array>
@@ -39,6 +45,7 @@
 	<array>
 		<string>audio</string>
 		<string>bluetooth-peripheral</string>
+		<string>bluetooth-central</string>
 		<string>external-accessory</string>
 	</array>
 	

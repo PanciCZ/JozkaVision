@@ -20,7 +20,7 @@ struct AppSettings: Codable {
     var perplexityAPIKey: String
     
     static let empty = AppSettings(
-        userPrompt: "",
+        userPrompt: "Jmenuješ se Jožka. Mluv přirozeně česky, tykej a odpovídej stručně. Když se uživatel ptá, co vidí, použij kameru brýlí.",
         memories: [:],
         openAIAPIKey: Config.openAIAPIKey,
         perplexityAPIKey: Config.perplexityAPIKey
@@ -29,7 +29,7 @@ struct AppSettings: Codable {
     /// Custom decoder to handle missing fields during migration
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        userPrompt = try container.decodeIfPresent(String.self, forKey: .userPrompt) ?? ""
+        userPrompt = try container.decodeIfPresent(String.self, forKey: .userPrompt) ?? Self.empty.userPrompt
         memories = try container.decodeIfPresent([String: String].self, forKey: .memories) ?? [:]
         // Use Config values as defaults for new fields (migration support)
         openAIAPIKey = try container.decodeIfPresent(String.self, forKey: .openAIAPIKey) ?? Config.openAIAPIKey

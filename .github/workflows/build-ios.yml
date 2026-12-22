@@ -1,0 +1,53 @@
+name: Build JozkaVision iOS
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/build-ios.yml'
+      - 'meta-glasses-ios-openai/**'
+      - 'meta-glasses-ios-openai.xcodeproj/**'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26-intel
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure local developer build
+        run: |
+          cat > Config.xcconfig <<'EOF'
+          PRODUCT_BUNDLE_IDENTIFIER = cz.pancicz.jozkavision
+          DEVELOPMENT_TEAM =
+          META_APP_ID = 0
+          APP_LINK_URL_SCHEME = cz.pancicz.jozkavision
+          EOF
+          cp meta-glasses-ios-openai/Config.swift.example meta-glasses-ios-openai/Config.swift
+          xcodebuild -version
+      - name: Compile physical iPhone app
+        run: |
+          set -o pipefail
+          xcodebuild -project meta-glasses-ios-openai.xcodeproj -scheme meta-glasses-ios-openai -configuration Debug -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/jozka-build" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build | tee "$RUNNER_TEMP/ios-build.log"
+      - name: Package unsigned IPA
+        run: |
+          set -eu
+          APP="$RUNNER_TEMP/jozka-build/Build/Products/Debug-iphoneos/meta-glasses-ios-openai.app"
+          test -d "$APP"
+          mkdir -p dist/Payload
+          ditto "$APP" dist/Payload/JozkaVision.app
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' dist/Payload/JozkaVision.app/Info.plist
+          /usr/libexec/PlistBuddy -c 'Print :MWDAT:MetaAppID' dist/Payload/JozkaVision.app/Info.plist
+          cd dist
+          zip -qry JozkaVision-unsigned.ipa Payload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: JozkaVision-unsigned
+          path: dist/JozkaVision-unsigned.ipa
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: iOS-build-log
+          path: ${{ runner.temp }}/ios-build.log
+          if-no-files-found: ignore

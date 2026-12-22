@@ -198,7 +198,10 @@ final class GlassesManager: ObservableObject {
     
     private let wearables: WearablesInterface
     private var deviceSelector: AutoDeviceSelector?
-    private var streamSession: StreamSession?
+    private var streamSession: MWDATCamera.Stream?
+    private var deviceSession: DeviceSession?
+    private var camera: MWDATCamera.Camera?
+    private var searchTask: Task<Void, Never>?
     
     // Audio and video recording
     private let audioManager = AudioManager()
@@ -242,6 +245,52 @@ final class GlassesManager: ObservableObject {
         }
     }
     
+
+    // DAT 1.2 uses a DeviceSession and an attached Camera capability.
+    private func openCamera(selector: AutoDeviceSelector, config: StreamConfiguration) async throws -> MWDATCamera.Stream {
+        closeCamera()
+        for _ in 0..<60 {
+            if selector.activeDevice != nil { break }
+            try await Task.sleep(nanoseconds: 250_000_000)
+        }
+        guard selector.activeDevice != nil else {
+            throw NSError(domain: "GlassesManager", code: 10, userInfo: [NSLocalizedDescriptionKey: "No eligible glasses found. Put on your glasses and try again."])
+        }
+        let parent = try wearables.createSession(deviceSelector: selector)
+        deviceSession = parent
+        let states = parent.stateStream()
+        let timeout = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 20_000_000_000)
+            if !Task.isCancelled { parent.stop() }
+        }
+        defer { timeout.cancel() }
+        var hasStartedTransition = false
+        do {
+            try parent.start()
+            for await state in states {
+                if state == .started {
+                    guard let attachedCamera = try parent.addCamera(config: config) else { break }
+                    camera = attachedCamera
+                    return attachedCamera.stream
+                }
+                if state != .stopped { hasStartedTransition = true }
+                if state == .stopped && hasStartedTransition { break }
+            }
+        } catch {
+            closeCamera()
+            throw error
+        }
+        closeCamera()
+        throw NSError(domain: "GlassesManager", code: 11, userInfo: [NSLocalizedDescriptionKey: "Could not start camera session."])
+    }
+
+    private func closeCamera() {
+        camera?.stop()
+        camera = nil
+        deviceSession?.stop()
+        deviceSession = nil
+    }
+
     // MARK: - Public Methods
     
     func register() {
@@ -285,10 +334,13 @@ final class GlassesManager: ObservableObject {
     func startSearching() {
         Log.glasses.info("🔍 Starting device search")
         connectionState = .searching
-        deviceSelector = AutoDeviceSelector(wearables: wearables)
+        searchTask?.cancel()
+        let selector = AutoDeviceSelector(wearables: wearables)
+        deviceSelector = selector
         
-        Task {
-            for await device in deviceSelector!.activeDeviceStream() {
+        searchTask = Task {
+            for await device in selector.activeDeviceStream() {
+                guard !Task.isCancelled else { return }
                 if let device = device {
                     Log.glasses.info("✅ Device found: \(String(describing: device))")
                     connectionState = .connected
@@ -300,6 +352,8 @@ final class GlassesManager: ObservableObject {
     
     func stopSearching() {
         Log.glasses.info("⏹️ Stopping device search")
+        searchTask?.cancel()
+        searchTask = nil
         deviceSelector = nil
         connectionState = .disconnected
     }
@@ -349,19 +403,19 @@ final class GlassesManager: ObservableObject {
             }
             
             // Maximum quality: high resolution (720x1280), 30 FPS
-            let config = StreamSessionConfig(
+            let config = StreamConfiguration(
                 videoCodec: .raw,
                 resolution: .high,
                 frameRate: 30
             )
             
-            streamSession = StreamSession(
-                streamSessionConfig: config,
-                deviceSelector: selector
-            )
-            
-            subscribeToStreamSession()
-            await streamSession?.start()
+            do {
+                streamSession = try await openCamera(selector: selector, config: config)
+                subscribeToStreamSession()
+                streamSession?.start()
+            } catch {
+                connectionState = .error(error.localizedDescription)
+            }
         }
     }
     
@@ -373,7 +427,7 @@ final class GlassesManager: ObservableObject {
                 await stopRecordingInternal()
             }
             
-            await streamSession?.stop()
+            closeCamera()
             streamSession = nil
             currentFrame = nil
             await cancelStreamListeners()
@@ -536,67 +590,12 @@ final class GlassesManager: ObservableObject {
     }
     
     private func capturePhotoWithTemporaryStream() {
-        guard let selector = deviceSelector else {
-            Log.glasses.error("❌ No device selector for photo capture")
-            connectionState = .error("Connect to glasses first")
-            return
-        }
-        
         Task {
-            // Check camera permission
-            do {
-                let cameraStatus = try await wearables.checkPermissionStatus(.camera)
-                if cameraStatus != .granted {
-                    Log.glasses.info("📷 Requesting camera permission for photo...")
-                    let newStatus = try await wearables.requestPermission(.camera)
-                    if newStatus != .granted {
-                        Log.glasses.error("❌ Camera permission denied")
-                        connectionState = .error("Camera permission denied")
-                        return
-                    }
-                }
-            } catch {
-                Log.glasses.error("❌ Camera permission error: \(error.localizedDescription)")
-                return
-            }
-            
-            Log.glasses.info("📸 Starting temporary stream for photo capture")
-            // Maximum quality for photo: high resolution (720x1280)
-            let config = StreamSessionConfig(
-                videoCodec: .raw,
-                resolution: .high,
-                frameRate: 30
-            )
-            let tempSession = StreamSession(streamSessionConfig: config, deviceSelector: selector)
-            
-            // Subscribe to photo only
-            let photoToken = tempSession.photoDataPublisher.listen { [weak self] (photoData: PhotoData) in
-                guard let self else { return }
-                Log.glasses.info("📸 Photo received: \(photoData.data.count) bytes")
-                self.savePhotoToLibrary(imageData: photoData.data)
-                Task { @MainActor in
-                    let mediaItem = MediaItem.photo(id: UUID(), data: photoData.data, timestamp: Date())
-                    self.capturedMedia.insert(mediaItem, at: 0)
-                    self.saveMediaList()
-                }
-            }
-            
-            await tempSession.start()
-            
-            // Small delay to ensure stream is ready
-            try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 sec
-            
-            tempSession.capturePhoto(format: .jpeg)
-            
-            // Wait for photo to be captured
-            try? await Task.sleep(nanoseconds: 1_000_000_000) // 1 sec
-            
-            await tempSession.stop()
-            await photoToken.cancel()
-            Log.glasses.info("📸 Temporary stream stopped")
+            do { _ = try await capturePhotoAsync() }
+            catch { connectionState = .error(error.localizedDescription) }
         }
     }
-    
+
     // MARK: - Async Photo Capture (unified method)
     
     /// Capture photo, save to Photo Library and Captured Media, return photo data
@@ -630,24 +629,32 @@ final class GlassesManager: ObservableObject {
         
         // Use existing stream session or create temporary one
         let useExistingStream = streamSession != nil
-        let session: StreamSession
+        let session: MWDATCamera.Stream
         
         if useExistingStream {
             session = streamSession!
             Log.glasses.info("📸 Using existing stream session")
         } else {
             Log.glasses.info("📸 Creating temporary stream for photo capture")
-            let config = StreamSessionConfig(
+            let config = StreamConfiguration(
                 videoCodec: .raw,
                 resolution: .high,
                 frameRate: 30
             )
-            session = StreamSession(streamSessionConfig: config, deviceSelector: selector)
-            await session.start()
-            // Small delay to ensure stream is ready
-            try? await Task.sleep(nanoseconds: 500_000_000) // 0.5 sec
+            session = try await openCamera(selector: selector, config: config)
+            session.start()
+            // Give the temporary stream time to establish its Wi-Fi link.
+            for _ in 0..<48 {
+                if session.state == .streaming { break }
+                try await Task.sleep(nanoseconds: 250_000_000)
+            }
+            guard session.state == .streaming else {
+                closeCamera()
+                throw NSError(domain: "GlassesManager", code: 12, userInfo: [NSLocalizedDescriptionKey: "Camera stream did not become ready."])
+            }
         }
         
+        defer { if !useExistingStream { closeCamera() } }
         // Capture photo and wait for result
         // Use actor for thread-safe continuation state
         actor ContinuationState {
@@ -687,12 +694,7 @@ final class GlassesManager: ObservableObject {
             }
         }
         
-        // Stop temporary session if we created one
-        if !useExistingStream {
-            await session.stop()
-            Log.glasses.info("📸 Temporary stream stopped")
-        }
-        
+
         // Save to Photo Library
         savePhotoToLibrary(imageData: photoData)
         
@@ -779,15 +781,20 @@ final class GlassesManager: ObservableObject {
             
             Log.glasses.info("📹 Starting temporary stream for video recording")
             // Maximum quality for video: high resolution (720x1280), 30 FPS
-            let config = StreamSessionConfig(
+            let config = StreamConfiguration(
                 videoCodec: .raw,
                 resolution: .high,
                 frameRate: 30
             )
-            streamSession = StreamSession(streamSessionConfig: config, deviceSelector: selector)
-            
-            subscribeToStreamSession()
-            await streamSession?.start()
+            do {
+                streamSession = try await openCamera(selector: selector, config: config)
+                subscribeToStreamSession()
+                streamSession?.start()
+            } catch {
+                connectionState = .error(error.localizedDescription)
+                isQuickVideoMode = false
+                return
+            }
             
             // Wait for streaming state before starting recording
             // Poll for streaming state with timeout
@@ -817,7 +824,7 @@ final class GlassesManager: ObservableObject {
                 recordingState = .idle
             }
             
-            await streamSession?.stop()
+            closeCamera()
             streamSession = nil
             currentFrame = nil
             await cancelStreamListeners()
@@ -912,7 +919,7 @@ final class GlassesManager: ObservableObject {
         }
         
         // Subscribe to errors
-        errorListenerToken = session.errorPublisher.listen { [weak self] (error: StreamSessionError) in
+        errorListenerToken = session.errorPublisher.listen { [weak self] (error: StreamError) in
             guard let self else { return }
             Log.glasses.error("❌ Stream error: \(error.localizedDescription)")
             Task { @MainActor in
@@ -921,7 +928,7 @@ final class GlassesManager: ObservableObject {
         }
         
         // Subscribe to state changes
-        stateListenerToken = session.statePublisher.listen { [weak self] (state: StreamSessionState) in
+        stateListenerToken = session.statePublisher.listen { [weak self] (state: StreamState) in
             guard let self else { return }
             Task { @MainActor in
                 self.handleStreamState(state)
@@ -941,7 +948,7 @@ final class GlassesManager: ObservableObject {
         stateListenerToken = nil
     }
     
-    private func handleStreamState(_ state: StreamSessionState) {
+    private func handleStreamState(_ state: StreamState) {
         switch state {
         case .stopped:
             if deviceSelector?.activeDevice != nil {

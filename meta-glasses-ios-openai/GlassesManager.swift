@@ -313,21 +313,24 @@ final class GlassesManager: ObservableObject {
             
             Log.glasses.info("📝 Starting registration with Meta AI app...")
             do {
-                try wearables.startRegistration()
+                try await wearables.startRegistration()
                 Log.glasses.info("✅ Registration started - check Meta AI app")
             } catch {
                 Log.glasses.warning("⚠️ Registration request failed: \(error.localizedDescription)")
+                connectionState = .error(error.localizedDescription)
             }
         }
     }
     
     func unregister() {
         Log.glasses.info("📝 Starting unregistration...")
-        do {
-            try wearables.startUnregistration()
-            Log.glasses.info("✅ Unregistration started")
-        } catch {
-            Log.glasses.error("❌ Unregistration failed: \(error.localizedDescription)")
+        Task {
+            do {
+                try await wearables.startUnregistration()
+                Log.glasses.info("✅ Unregistration started")
+            } catch {
+                Log.glasses.error("❌ Unregistration failed: \(error.localizedDescription)")
+            }
         }
     }
     
@@ -637,7 +640,7 @@ final class GlassesManager: ObservableObject {
         } else {
             Log.glasses.info("📸 Creating temporary stream for photo capture")
             let config = StreamConfiguration(
-                videoCodec: .raw,
+                videoCodec: .hvc1,
                 resolution: .high,
                 frameRate: 30
             )
@@ -679,7 +682,14 @@ final class GlassesManager: ObservableObject {
             }
             
             // Trigger photo capture
-            session.capturePhoto(format: .jpeg)
+            if !session.capturePhoto(format: .jpeg) {
+                Task {
+                    if await state.tryResume() {
+                        await photoToken.cancel()
+                        continuation.resume(throwing: NSError(domain: "GlassesManager", code: 4, userInfo: [NSLocalizedDescriptionKey: "Glasses could not start photo capture."]))
+                    }
+                }
+            }
             
             // Timeout task
             Task {

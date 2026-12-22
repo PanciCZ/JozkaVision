@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import Security
 import Combine
 import os.log
 
@@ -63,6 +64,41 @@ final class SettingsManager: ObservableObject {
     
     private init() {
         load()
+        settings.openAIAPIKey = readKey("openai") ?? settings.openAIAPIKey
+        settings.perplexityAPIKey = readKey("perplexity") ?? settings.perplexityAPIKey
+    }
+
+    private func keyQuery(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: Bundle.main.bundleIdentifier ?? "cz.pancicz.jozkavision",
+         kSecAttrAccount as String: account]
+    }
+
+    private func readKey(_ account: String) -> String? {
+        var query = keyQuery(account)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(query as CFDictionary, &item) == errSecSuccess,
+              let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+
+    @discardableResult
+    private func writeKey(_ value: String, account: String) -> Bool {
+        let query = keyQuery(account)
+        if value.isEmpty {
+            let result = SecItemDelete(query as CFDictionary)
+            return result == errSecSuccess || result == errSecItemNotFound
+        }
+        let data = Data(value.utf8)
+        let result = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        if result == errSecSuccess { return true }
+        guard result == errSecItemNotFound else { return false }
+        var item = query
+        item[kSecValueData as String] = data
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        return SecItemAdd(item as CFDictionary, nil) == errSecSuccess
     }
     
     // MARK: - Public Properties
@@ -219,8 +255,17 @@ final class SettingsManager: ObservableObject {
     
     private func performSave() {
         do {
-            let data = try JSONEncoder().encode(settings)
-            try data.write(to: fileURL, options: .atomic)
+            // Do not store API credentials in settings.json or its backups.
+            guard writeKey(settings.openAIAPIKey, account: "openai"),
+                  writeKey(settings.perplexityAPIKey, account: "perplexity") else {
+                logger.error("Could not save credentials to iOS Keychain")
+                return
+            }
+            var nonSecretSettings = settings
+            nonSecretSettings.openAIAPIKey = ""
+            nonSecretSettings.perplexityAPIKey = ""
+            let data = try JSONEncoder().encode(nonSecretSettings)
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             logger.info("Saved settings to \(self.fileURL.path)")
         } catch {
             logger.error("Failed to save settings: \(error.localizedDescription)")

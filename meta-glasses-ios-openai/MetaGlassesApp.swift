@@ -34,6 +34,7 @@ struct MetaGlassesApp: App {
         WindowGroup {
             ContentView()
                 .onOpenURL { url in
+                    if DotShortcutBridge.shared.handleCallback(url) { return }
                     logger.info("📲 Received URL callback: \(url.absoluteString)")
                     Task {
                         do {

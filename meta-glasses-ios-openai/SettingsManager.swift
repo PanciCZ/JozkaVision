@@ -119,6 +119,20 @@ final class SettingsManager: ObservableObject {
     }
     
     
+    // MARK: - Home Assistant
+    @Published private(set) var homeAssistantURL: String = UserDefaults.standard.string(forKey: "homeAssistantURL") ?? ""
+    var homeAssistantToken: String { readKey("homeassistant_token") ?? "" }
+
+    func saveHomeAssistant(url: String, token: String) -> Bool {
+        guard writeKey(token.trimmingCharacters(in: .whitespacesAndNewlines), account: "homeassistant_token") else {
+            return false
+        }
+        let cleaned = url.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(cleaned, forKey: "homeAssistantURL")
+        homeAssistantURL = cleaned
+        return true
+    }
+
     // MARK: - API Key Status
     
     var isOpenAIConfigured: Bool {

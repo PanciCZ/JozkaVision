@@ -143,6 +143,16 @@ struct SettingsView: View {
                     Text("AI")
                 }
                 
+                Section {
+                    NavigationLink {
+                        HomeAssistantSettingsView()
+                    } label: {
+                        Label("Home Assistant", systemImage: "house")
+                    }
+                } header: {
+                    Text("Integrace")
+                }
+
                 // Privacy Section
                 Section {
                     NavigationLink {
@@ -1018,4 +1028,71 @@ private struct PermissionDetailView: View {
 
 #Preview {
     SettingsView(glassesManager: GlassesManager())
+}
+
+
+// MARK: - Home Assistant Settings
+private struct HomeAssistantSettingsView: View {
+    @ObservedObject private var manager = SettingsManager.shared
+    @State private var address = ""
+    @State private var token = ""
+    @State private var status = ""
+    @State private var working = false
+
+    var body: some View {
+        Form {
+            Section {
+                TextField("https://…ui.nabu.casa", text: $address)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                SecureField("Dlouhodobý přístupový token", text: $token)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+            } header: {
+                Text("Připojení")
+            } footer: {
+                Text("Zadej HTTPS adresu svého Home Assistantu (Nabu Casa) a token z profilu Home Assistantu. Token zůstane v Klíčence iOS, nevkládej ho do chatu.")
+            }
+            Section {
+                Button("Ověřit a uložit") {
+                    working = true
+                    status = ""
+                    Task { @MainActor in
+                        defer { working = false }
+                        do {
+                            let lights = try await HomeAssistantLightAPI.list(address: address, token: token)
+                            if manager.saveHomeAssistant(url: address, token: token) {
+                                status = "Připojeno. Nalezeno světel: \(lights.count)."
+                            } else {
+                                status = "Připojení funguje, ale token se nepodařilo uložit."
+                            }
+                        } catch {
+                            status = error.localizedDescription
+                        }
+                    }
+                }
+                .disabled(working || address.isEmpty || token.isEmpty)
+                Button("Odpojit", role: .destructive) {
+                    if manager.saveHomeAssistant(url: "", token: "") {
+                        address = ""
+                        token = ""
+                        status = "Odpojeno."
+                    } else {
+                        status = "Token se nepodařilo odstranit."
+                    }
+                }
+                .disabled(working)
+                if working { ProgressView() }
+                if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
+            } footer: {
+                Text("První verze podporuje zapnutí, vypnutí a stav světel. Na nejednoznačný název se Jožka zeptá.")
+            }
+        }
+        .navigationTitle("Home Assistant")
+        .onAppear {
+            address = manager.homeAssistantURL
+            token = manager.homeAssistantToken
+        }
+    }
 }

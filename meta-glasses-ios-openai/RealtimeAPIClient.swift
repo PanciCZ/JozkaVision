@@ -109,6 +109,10 @@ final class RealtimeAPIClient: ObservableObject {
     
     // Track if response is currently active (for barge-in)
     private var isResponseActive = false
+    private var responseRequestInFlight = false
+    private var pendingToolFollowup = false
+    private var toolFollowupInFlight = false
+    private var outstandingToolCalls = Set<String>()
     
     // Track if assistant message was already finalized (for barge-in deduplication)
     private var assistantMessageFinalized = false
@@ -430,6 +434,14 @@ final class RealtimeAPIClient: ObservableObject {
         pendingUserMessageId = nil
         pendingAudioBufferCount = 0
         responseGenerationComplete = false
+        isResponseActive = false
+        responseRequestInFlight = false
+        pendingToolFollowup = false
+        toolFollowupInFlight = false
+        outstandingToolCalls.removeAll()
+        pendingFunctionCallId = nil
+        pendingFunctionName = nil
+        pendingToolMessageId = nil
         isMuted = false
         continuationThreadId = nil
         historyToLoad = []
@@ -487,6 +499,8 @@ final class RealtimeAPIClient: ObservableObject {
             return
         }
         
+        guard !isResponseActive, !responseRequestInFlight, outstandingToolCalls.isEmpty,
+              voiceState != .processing, voiceState != .speaking else { return }
         logger.info("🔘 Force response requested")
         
         // Note: With Server VAD, the buffer is automatically committed when speech stops,
@@ -785,11 +799,23 @@ final class RealtimeAPIClient: ObservableObject {
     }
     
     /// Request a response from the assistant
-    private func requestResponse() {
+    private func requestResponse(toolFollowup: Bool = false) {
+        guard connectionState == .connected, isSessionConfigured,
+              !isResponseActive, !responseRequestInFlight, outstandingToolCalls.isEmpty else { return }
+        responseRequestInFlight = true
+        toolFollowupInFlight = toolFollowup
         let responseEvent: [String: String] = [
             "type": "response.create"
         ]
         send(event: responseEvent)
+    }
+
+    private func flushToolFollowup() {
+        guard pendingToolFollowup, connectionState == .connected, isSessionConfigured,
+              !isResponseActive, !responseRequestInFlight, outstandingToolCalls.isEmpty else { return }
+        pendingToolFollowup = false
+        voiceState = .processing
+        requestResponse(toolFollowup: true)
     }
     
     /// Cancel current response (for barge-in)
@@ -1249,6 +1275,7 @@ final class RealtimeAPIClient: ObservableObject {
     
     /// Send tool result back to the Realtime API
     private func sendToolResult(callId: String, result: String) {
+        guard outstandingToolCalls.remove(callId) != nil, connectionState == .connected else { return }
         logger.info("📤 Sending tool result for call: \(callId)")
         
         // Create conversation item with tool result
@@ -1262,15 +1289,12 @@ final class RealtimeAPIClient: ObservableObject {
         ]
         send(event: itemEvent)
         
-        // Request a new response that uses the tool result
-        let responseEvent: [String: Any] = [
-            "type": "response.create"
-        ]
-        send(event: responseEvent)
-        
-        // Clear pending function call state
+        // A function call can finish before its parent response.done event.
+        // Wait until the response and all its tool calls are complete.
+        pendingToolFollowup = true
         pendingFunctionCallId = nil
         pendingFunctionName = nil
+        flushToolFollowup()
     }
     
     private func configureSession() async {
@@ -1555,6 +1579,8 @@ final class RealtimeAPIClient: ObservableObject {
             // Clear transcript for new response
             assistantTranscript = ""
             isResponseActive = true
+            responseRequestInFlight = false
+            toolFollowupInFlight = false
             assistantMessageFinalized = false
             responseGenerationComplete = false
             
@@ -1643,7 +1669,7 @@ final class RealtimeAPIClient: ObservableObject {
                 
                 if isResponseActive {
                     cancelResponse()
-                    isResponseActive = false
+                    // Keep the response active until the server confirms response.done.
                 }
                 
                 // Finalize interrupted AI message before adding user placeholder
@@ -1677,6 +1703,8 @@ final class RealtimeAPIClient: ObservableObject {
         case "response.done":
             logger.info("✅ Response generation complete")
             isResponseActive = false
+            responseRequestInFlight = false
+            toolFollowupInFlight = false
             responseGenerationComplete = true
 
             if let response = json["response"] as? [String: Any],
@@ -1696,6 +1724,7 @@ final class RealtimeAPIClient: ObservableObject {
             } else {
                 logger.info("⏳ Waiting for \(self.pendingAudioBufferCount) audio buffers to finish playing")
             }
+            flushToolFollowup()
             
         case "response.output_item.added":
             // Check if this is a function call item
@@ -1705,6 +1734,7 @@ final class RealtimeAPIClient: ObservableObject {
                let callId = item["call_id"] as? String,
                let name = item["name"] as? String {
                 logger.info("🔧 Function call started: \(name) (id: \(callId))")
+                outstandingToolCalls.insert(callId)
                 pendingFunctionCallId = callId
                 pendingFunctionName = name
                 
@@ -1728,8 +1758,17 @@ final class RealtimeAPIClient: ObservableObject {
         case "error":
             if let error = json["error"] as? [String: Any],
                let message = error["message"] as? String {
+                // An automatic VAD response may race a manual response request.
+                // Keep the session alive; retry only a deferred tool followup.
+                if (error["code"] as? String) == "conversation_already_has_active_response" ||
+                    message.lowercased().contains("already has an active response") {
+                    if toolFollowupInFlight { pendingToolFollowup = true }
+                    responseRequestInFlight = false
+                    toolFollowupInFlight = false
+                    isResponseActive = true
+                    logger.info("Response already active; waiting for response.done")
                 // Ignore cancellation errors - they're expected when barge-in happens after response completes
-                if message.contains("Cancellation failed") || message.contains("no active response") {
+                } else if message.contains("Cancellation failed") || message.contains("no active response") {
                     logger.info("ℹ️ Cancellation skipped (response already completed)")
                 // Ignore buffer too small errors - expected when disconnecting without speaking
                 } else if message.contains("buffer too small") {

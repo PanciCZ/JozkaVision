@@ -1086,7 +1086,7 @@ private struct HomeAssistantSettingsView: View {
                 if working { ProgressView() }
                 if !status.isEmpty { Text(status).foregroundStyle(.secondary) }
             } footer: {
-                Text("První verze podporuje zapnutí, vypnutí a stav světel. Na nejednoznačný název se Jožka zeptá.")
+                Text("Ovládej světla a skupiny, jas, barvy, klimatizace, žaluzie, ventilátory, zásuvky, vysavače, sekačky, přehrávače, scény a další podporovaná zařízení. Dostupné funkce závisí na zařízení. Senzory a zámky jsou pouze pro čtení. Na nejednoznačný název se Jožka zeptá.")
             }
         }
         .navigationTitle("Home Assistant")
